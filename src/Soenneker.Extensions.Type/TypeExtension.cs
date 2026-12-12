@@ -161,8 +161,16 @@ public static class TypeExtension
     /// <returns>The converted value; nullable targets may produce null.</returns>
     [Pure]
     [RequiresDynamicCode("Converting arbitrary collection types can require runtime generic instantiations.")]
-    public static object? ConvertPropertyValue(this System.Type targetType, string value) =>
-        ConvertPropertyValueCore(targetType, value.AsSpan());
+    public static object? ConvertPropertyValue(this System.Type targetType, string value)
+    {
+        if (targetType == typeof(string))
+            return value?.Trim() ?? string.Empty;
+
+        if (targetType == typeof(Uri))
+            return Uri.TryCreate(value?.Trim() ?? string.Empty, UriKind.RelativeOrAbsolute, out Uri? uri) ? uri : null;
+
+        return ConvertPropertyValueCore(targetType, value.AsSpan());
+    }
 
     [Pure]
     [RequiresDynamicCode("Converting arbitrary collection types can require runtime generic instantiations.")]
@@ -174,7 +182,7 @@ public static class TypeExtension
         value = value.Trim();
 
         // Nullable<T>
-        if (Nullable.GetUnderlyingType(targetType) is { } underlying)
+        if (targetType.IsGenericType && Nullable.GetUnderlyingType(targetType) is { } underlying)
         {
             if (value.IsEmpty)
                 return null;
