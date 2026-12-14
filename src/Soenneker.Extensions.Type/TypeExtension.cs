@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Text.Json.Serialization;
 using Soenneker.Enumerables.CommaSeparated;
 
@@ -19,6 +20,7 @@ namespace Soenneker.Extensions.Type;
 /// </summary>
 public static class TypeExtension
 {
+    private static int _jsonNameCount;
     private const int _jsonNameCacheCapacity = 1024;
     private static readonly FrozenDictionary<System.Type, Func<ReadOnlySpan<char>, object?>> _parsers =
         new Dictionary<System.Type, Func<ReadOnlySpan<char>, object?>>
@@ -65,8 +67,7 @@ public static class TypeExtension
 
     private static readonly ConcurrentDictionary<(System.Type, string), string> _jsonNameCache = new();
 
-    // Cache: elementType -> (capacity -> IList)
-    private static readonly ConcurrentDictionary<System.Type, Func<int, IList>> _listFactoryCache = new();
+    private static readonly ConcurrentDictionary<System.Type, (System.Type Element, Func<int, IList> Factory)> _listFactoryCache = new();
 
     /// <summary>
     /// Reads public static fields assignable to the requested type and returns their values.
@@ -147,8 +148,8 @@ public static class TypeExtension
         string name = property?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? propertyName;
 
         // Only cache real properties. Arbitrary miss strings must not permanently grow the cache.
-        if (property is not null && _jsonNameCache.Count < _jsonNameCacheCapacity)
-            _jsonNameCache.TryAdd(key, name);
+        if (property is not null && Volatile.Read(ref _jsonNameCount) < _jsonNameCacheCapacity && _jsonNameCache.TryAdd(key, name))
+            Interlocked.Increment(ref _jsonNameCount);
 
         return name;
     }
@@ -180,6 +181,9 @@ public static class TypeExtension
             return null;
 
         value = value.Trim();
+
+        if ((targetType.IsArray || targetType.IsGenericType) && CollectionParsers.Parsers.TryGetValue(targetType, out var parseCollection))
+            return parseCollection(value);
 
         // Nullable<T>
         if (targetType.IsGenericType && Nullable.GetUnderlyingType(targetType) is { } underlying)
@@ -222,12 +226,15 @@ public static class TypeExtension
         // --------------------------------------------------------
         if (targetType.IsGenericType && targetType.GetGenericTypeDefinition() == typeof(List<>))
         {
-            System.Type elementType = targetType.GetGenericArguments()[0];
+            var (elementType, factory) = _listFactoryCache.GetOrAdd(targetType,
+                static listType =>
+                {
+                    System.Type element = listType.GetGenericArguments()[0];
+                    return (element, CreateListFactory(element));
+                });
 
             var csv = new CommaSeparatedEnumerable(value);
             int count = csv.Count();
-
-            Func<int, IList> factory = _listFactoryCache.GetOrAdd(elementType, static et => CreateListFactory(et));
 
             IList list = factory(count);
 
