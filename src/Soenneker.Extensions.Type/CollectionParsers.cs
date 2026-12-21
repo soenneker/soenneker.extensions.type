@@ -43,6 +43,18 @@ internal static class CollectionParsers
 
     private static object? ParseCollection<T>(ReadOnlySpan<char> value, bool asList) where T : struct, ISpanParsable<T>
     {
+        // The caller already trimmed the input. Parse a single value before allocating storage.
+        if (!value.Contains(','))
+        {
+            if (value.IsEmpty)
+                return asList ? new List<T>() : Array.Empty<T>();
+
+            if (!T.TryParse(value, CultureInfo.InvariantCulture, out T item))
+                return null;
+
+            return asList ? new List<T>(1) { item } : new[] { item };
+        }
+
         var csv = new CommaSeparatedEnumerable(value);
         int count = csv.Count();
         object result;
@@ -64,7 +76,7 @@ internal static class CollectionParsers
         int index = 0;
         foreach (ReadOnlySpan<char> token in csv)
         {
-            if (!T.TryParse(token.Trim(), CultureInfo.InvariantCulture, out T parsed))
+            if (!T.TryParse(token, CultureInfo.InvariantCulture, out T parsed))
                 return null;
             items[index++] = parsed;
         }
