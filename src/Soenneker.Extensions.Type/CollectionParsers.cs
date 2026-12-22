@@ -102,6 +102,17 @@ internal static class CollectionParsers
 
     private static object? ParseNullableCollection<T>(ReadOnlySpan<char> value, bool asList) where T : struct, ISpanParsable<T>
     {
+        if (!value.Contains(','))
+        {
+            if (value.IsEmpty)
+                return asList ? new List<T?>() : Array.Empty<T?>();
+
+            if (!TryReadValue(value, out T item))
+                return null;
+
+            return asList ? new List<T?>(1) { item } : new T?[] { item };
+        }
+
         // Empty tokens are skipped by the CSV enumerator, including for nullable elements.
         var csv = new CommaSeparatedEnumerable(value);
         object result = Allocate(csv.Count(), asList, out Span<T?> items);
@@ -116,7 +127,7 @@ internal static class CollectionParsers
         return result;
     }
 
-    private static object ParseStrings(ReadOnlySpan<char> value, bool asList)
+    internal static object ParseStrings(ReadOnlySpan<char> value, bool asList)
     {
         var csv = new CommaSeparatedEnumerable(value);
         object result = Allocate(csv.Count(), asList, out Span<string> items);

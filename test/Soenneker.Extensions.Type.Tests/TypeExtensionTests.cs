@@ -8,6 +8,19 @@ namespace Soenneker.Extensions.Type.Tests;
 public class TypeExtensionTests
 {
     [Test]
+    public async System.Threading.Tasks.ValueTask Single_collection_values_preserve_trimming_nullability_and_invalid_input()
+    {
+        var names = (string[])typeof(string[]).ConvertPropertyValue("  only  ")!;
+        var empty = (List<string>)typeof(List<string>).ConvertPropertyValue("  ")!;
+        var numbers = (List<int?>)typeof(List<int?>).ConvertPropertyValue(" 42 ")!;
+
+        await Assert.That(names.Single()).IsEqualTo("only");
+        await Assert.That(empty.Count).IsEqualTo(0);
+        await Assert.That(numbers.Single()).IsEqualTo((int?)42);
+        await Assert.That(typeof(int?[]).ConvertPropertyValue("invalid")).IsNull();
+    }
+
+    [Test]
     public async System.Threading.Tasks.ValueTask ConvertPropertyValue_Array_PreservesElementTypeAndValues(CancellationToken cancellationToken)
     {
         var result = (int[])typeof(int[]).ConvertPropertyValue("1,2,3")!;

@@ -170,6 +170,19 @@ public static class TypeExtension
         if (targetType == typeof(Uri))
             return Uri.TryCreate(value?.Trim() ?? string.Empty, UriKind.RelativeOrAbsolute, out Uri? uri) ? uri : null;
 
+        // Keep the original string when the collection has one already-trimmed element.
+        if (targetType == typeof(string[]) || targetType == typeof(List<string>))
+        {
+            if (value.AsSpan().Contains(','))
+                return CollectionParsers.ParseStrings(value.AsSpan().Trim(), targetType == typeof(List<string>));
+
+            string item = value?.Trim() ?? string.Empty;
+            if (targetType == typeof(string[]))
+                return item.Length == 0 ? Array.Empty<string>() : new[] { item };
+
+            return item.Length == 0 ? new List<string>() : new List<string>(1) { item };
+        }
+
         return ConvertPropertyValueCore(targetType, value.AsSpan());
     }
 
